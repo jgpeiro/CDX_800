@@ -1,0 +1,337 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,xcolor,caption,listings,tabularx,microtype,enumitem,fancyhdr,titlesec,lmodern,float}
+\usepackage[hidelinks]{hyperref}
+\usepackage[T1]{fontenc}
+\definecolor{acc}{HTML}{3C3489}
+\definecolor{gr}{HTML}{5F5E5A}
+\titleformat{\section}{\large\bfseries\color{acc}}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{acc}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries}{\thesubsubsection}{0.6em}{}
+\captionsetup{font=small,labelfont={bf,color=acc}}
+\setlist{itemsep=1pt,topsep=3pt}
+\lstset{basicstyle=\ttfamily\scriptsize,frame=single,framerule=0.3pt,rulecolor=\color{gr},breaklines=true,columns=fullflexible,keywordstyle=\color{acc}\bfseries,language=Verilog}
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small\color{gr}CDX-800 -- 800G DP-16QAM DCO reference design}
+\rhead{\small\color{gr}Design document rev.\ 1.0}
+\cfoot{\small\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\parskip}{3pt}\setlength{\parindent}{0pt}
+\input{numbers.tex}
+\newcommand{\fig}[3]{\begin{figure}[H]\centering\includegraphics[width=#2\linewidth]{figs/#1.pdf}\caption{#3}\label{fig:#1}\end{figure}}
+
+\begin{document}
+% ======================================================================= title
+\begin{titlepage}
+\vspace*{1.5cm}
+{\color{acc}\rule{\linewidth}{1.2pt}}\\[0.4cm]
+{\Huge\bfseries CDX-800}\\[0.25cm]
+{\LARGE 800G QSFP-DD DCO coherent transceiver}\\[0.15cm]
+{\large DP-16QAM, 118.2\,GBd, tunable C-band, $\le$\,120\,km amplified SMF}\\[0.3cm]
+{\color{acc}\rule{\linewidth}{0.6pt}}\\[0.5cm]
+{\large Design document -- architecture, models, DSP RTL, IC layout, photonics, simulation results}\\[1.2cm]
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\textbf{Scope} & Open-source reference design: link + DSP system model, fixed-point DSP with bit-exact RTL, open-PDK physical implementation (IHP SG13G2 130\,nm), TFLN/SiP photonic integrated circuit with FEM/EME/FDTD/circuit simulation and GDS layout. \\
+\textbf{Status} & All blocks simulated and verified as described in \S\ref{sec:verif} and \S\ref{sec:summary}; limitations listed in \S\ref{sec:limits}. \\
+\textbf{Toolchain} & Python/NumPy/Numba, Verilator \VerVerilator, Yosys \VerYosys, OpenROAD, KLayout, femwell, MEEP \VerMeep, SAX, gdsfactory \VerGf. \\
+\textbf{Date} & 12 December 2026 \\
+\bottomrule
+\end{tabularx}
+\vfill
+\begin{minipage}{\linewidth}\small
+\textbf{Headline results.}
+Required OSNR at the pre-FEC BER threshold $2\times10^{-2}$: \textbf{\ReqB\,dB} back-to-back (float), \textbf{\ReqBfx\,dB} with the bit-true fixed-point DSP;
+\textbf{\ReqL\,dB} after 120\,km in a 5-channel 150\,GHz WDM system.
+At the optimum launch power (\LaunchOpt\,dBm/ch) the worst-case single-span 120\,km link delivers OSNR \OSNRopt\,dB, i.e. \textbf{\Margin\,dB OSNR margin}.
+The receive-DSP RTL (static FDE, 2x2 MIMO, NCO/AGC, BPS, decoder) is \textbf{bit-exact} with the model over \RTLsyms\ verified symbols (0 mismatches) and reproduces the model BER from 120\,km data.
+TFLN TW-MZM: $V_\pi=\TFLNVpi$\,V, EO bandwidth \TFLNbw\,GHz; 4x4 MMI hybrid phase error $\le\HybPhase^\circ$ over the C-band (FDTD).
+\end{minipage}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ======================================================================= 1
+\section{Summary and scope}\label{sec:summary}
+This document describes the complete design of an 800\,Gb/s digital coherent optics (DCO) pluggable in the QSFP-DD form factor: the system architecture, the line-side link requirements, the mathematical models of every signal-processing and physical block, the digital signal processor (DSP) algorithms and their fixed-point hardware implementation, the open-PDK physical design of the DSP core, and the photonic integrated circuit (PIC). Every number in this document is produced by the simulation and implementation flow listed in \S\ref{sec:sw}; the figures are generated directly from the simulation outputs.
+
+\textbf{What is fully implemented.} (i) A physical-layer link model at the real symbol rate (118.2\,GBd, 2 polarisations, Manakov split-step fibre with PMD and Kerr nonlinearity, WDM neighbours, EDFAs, laser phase noise, DAC/ADC quantisation, bandwidth limits, coherent detection with shot and thermal noise); (ii) the full receive DSP and transmit DSP in floating point; (iii) a bit-true fixed-point model of the receive DSP; (iv) synthesizable Verilog RTL of the receive DSP lane (\texttt{cdc\_fde}, \texttt{rx\_core}, \texttt{rx\_top}) verified bit-exactly against the model with Verilator; (v) synthesis and place-and-route in IHP SG13G2; (vi) photonic device design with FEM (femwell), EME and 2-D FDTD (MEEP), photonic circuit simulation (SAX) and GDS layout (gdsfactory).
+
+\textbf{What is scaled.} A real 800G DSP runs $\approx$\,120--250 parallel lanes at $\approx$\,1\,GHz in a 5\,nm-class CMOS process. No open PDK exists for such a node, so the RTL is a \emph{single-lane, sample-serial} implementation whose arithmetic is identical to the full-rate algorithm; \S\ref{sec:scale} quantifies the scale-out. The physical design shows the flow on the open 130\,nm node.
+
+\begin{table}[H]\centering\small
+\caption{Key design parameters and results.}\label{tab:key}
+\begin{tabularx}{0.95\linewidth}{@{}lXr@{}}\toprule
+Item & Value & Source \\\midrule
+Client / line & 8$\times$100GAUI-8 / 1$\times$800G, DP-16QAM & spec \\
+Symbol rate, gross line rate & 118.2\,GBd, 945.6\,Gb/s (18.2\,\% OH over 800\,G) & Eq.~\eqref{eq:rate} \\
+Pulse shape & RRC, roll-off 0.05, channel grid 150\,GHz & \S\ref{sec:tx} \\
+FEC threshold (soft-decision, oFEC class) & pre-FEC BER $2.0\times10^{-2}$ & design rule \\
+Required OSNR, B2B float / fixed-point & \ReqB\,dB / \ReqBfx\,dB & Fig.~\ref{fig:sys_ber_osnr} \\
+Required OSNR, 120\,km WDM (float) / 1ch fixed & \ReqL\,dB / \ReqLfx\,dB & Fig.~\ref{fig:sys_ber_osnr} \\
+Delivered OSNR, 1$\times$120\,km @ opt.\ launch & \OSNRopt\,dB (\LaunchOpt\,dBm/ch, SNR \SNRopt\,dB) & Fig.~\ref{fig:sys_launch} \\
+OSNR margin (worst-case link) & \Margin\,dB & \\
+Tolerances @ OSNR 26\,dB & DGD $\ge$\,\DGDtol\,ps, FO $\pm$25\,GHz, linewidth $\ge$\,3\,MHz & Fig.~\ref{fig:sys_tol} \\
+RTL verification & \RTLsyms\ symbols, 0 mismatches; RTL BER = model BER & Tab.~\ref{tab:verif} \\
+\texttt{rx\_core} synthesis (SG13G2) & \CoreCells\ cells, \CoreArea\,mm$^2$ cell area & Tab.~\ref{tab:synth} \\
+TX modulator & TFLN TW-MZM, 10\,mm, $V_\pi$=\TFLNVpi\,V, \TFLNbw\,GHz & \S\ref{sec:tfln} \\
+RX hybrid & 4x4 MMI 8$\times$120.25\,$\mu$m, $\le$\HybPhase$^\circ$, CMRR $\le$\HybCMRR\,dB & \S\ref{sec:mmi} \\
+Laser & Vernier ECL, $R$=25/26.5\,$\mu$m, Vernier FSR \VernTHz\,THz & \S\ref{sec:laser} \\
+\bottomrule\end{tabularx}\end{table}
+
+% ======================================================================= 2
+\section{How the module works -- system architecture}\label{sec:arch}
+\fig{arch_module}{0.98}{Module architecture. The host delivers 8$\times$100\,G PAM4 lanes; the coherent DSP frames and FEC-encodes the payload, maps it onto DP-16QAM symbols and drives four high-speed DACs (XI, XQ, YI, YQ). Linear drivers drive two nested IQ Mach--Zehnder modulators on the PIC; the Y polarisation is rotated and combined with X in a polarisation beam combiner. The tunable laser is shared: part of its power is the transmit carrier, part is the local oscillator (LO) of the intradyne coherent receiver. The receiver splits the incoming light into two polarisations, beats each with the LO in a 90$^\circ$ hybrid, detects the four outputs with balanced Ge photodiodes, amplifies with TIAs and digitises with four ADCs.}
+
+A coherent transceiver encodes information in the full optical field -- amplitude and phase in two orthogonal polarisations. With 16 constellation points per polarisation, every symbol carries 8 bits:
+\begin{equation}\label{eq:rate}
+R_b = N_{pol}\,\log_2 M\, R_s = 2\cdot 4 \cdot 118.2\,\text{GBd} = 945.6\ \text{Gb/s},\qquad \frac{945.6}{800}-1 = 18.2\,\%\ \text{(FEC + framing)}.
+\end{equation}
+The receiver recovers the field \emph{linearly}: all transmission impairments that are linear in the field (chromatic dispersion, polarisation rotation, PMD, filtering) are undone digitally. The DSP therefore replaces the optical dispersion compensators and polarisation controllers of older systems. The tunable laser lets the module occupy any channel of the DWDM grid, so many modules share one fibre pair through a passive multiplexer.
+
+% ======================================================================= 3
+\section{Line-side requirements and link model}\label{sec:link}
+\fig{link_ref}{0.98}{Reference link used for the worst-case analysis: a single 120\,km amplified span. A 2$\times$60\,km variant is also simulated.}
+For an amplified link the optical signal-to-noise ratio in the 0.1\,nm (12.5\,GHz) reference bandwidth after $N$ identical spans is
+\begin{equation}
+\mathrm{OSNR}_{\mathrm{dB}} \simeq 58 + P_{ch,\mathrm{dBm}} - \mathrm{NF}_{\mathrm{dB}} - L_{span,\mathrm{dB}} - 10\log_{10}N ,
+\end{equation}
+and the electrical SNR available to the DSP for a dual-polarisation signal is
+\begin{equation}\label{eq:snr}
+\mathrm{SNR} = \mathrm{OSNR}\,\frac{B_{ref}}{R_s} \quad\Rightarrow\quad \mathrm{SNR}_{\mathrm{dB}} = \mathrm{OSNR}_{\mathrm{dB}} - 9.76\ \text{dB}.
+\end{equation}
+For Gray-mapped 16QAM in AWGN, $\mathrm{BER}\simeq \tfrac38\,\mathrm{erfc}\sqrt{\mathrm{SNR}/10}$; the FEC threshold $2\times10^{-2}$ corresponds to SNR $\approx$\,12.9\,dB (OSNR $\approx$\,22.7\,dB) for an ideal transceiver.
+
+\begin{table}[H]\centering\small\caption{Link parameters (\texttt{sim/link.py}, class \texttt{P}).}\label{tab:link}
+\begin{tabular}{@{}llll@{}}\toprule
+Fibre & SSMF, $D$=17\,ps/nm/km, $\alpha$=0.2\,dB/km & $\gamma$ & 1.3\,/W/km \\
+PMD & 0.1\,ps/$\sqrt{\text{km}}$ (12 waveplates) & EDFA NF & 5.5\,dB \\
+Module TX power & $-10$\,dBm & LO power & +13\,dBm \\
+Laser linewidth (TX, LO) & 100\,kHz each & LO offset & 1.2\,GHz (before retune) \\
+DAC/ADC & 8\,b, ENOB 5.8, 2\,sps & TX / RX analog BW & 45 / 45\,GHz \\
+PD responsivity & 0.9\,A/W & TIA input noise & 18\,pA/$\sqrt{\text{Hz}}$ \\
+Hybrid (FDTD) & \HybPhase$^\circ$, \HybImb\,dB I/Q imbalance & TIA & AC-coupled \\
+\bottomrule\end{tabular}\end{table}
+
+% ======================================================================= 4
+\section{Signal and channel models}\label{sec:models}
+\subsection{Transmitter}\label{sec:tx}
+\fig{tx_dsp_chain}{0.98}{Transmit DSP chain.}
+\textbf{Mapping.} Each polarisation carries 4 bits/symbol. To make the receiver immune to the four-fold phase ambiguity of square QAM, the two MSBs select the \emph{quadrant step} (differential, Gray-coded) and the two LSBs the point inside the quadrant (rotationally invariant labelling):
+\begin{equation}
+q_k = (q_{k-1} + G(b_{0}b_{1})) \bmod 4,\qquad s_k = j^{\,q_k}\,P(b_2 b_3),\quad P\in\{1{+}j,\,3{+}j,\,1{+}3j,\,3{+}3j\},\ G:\{00,01,11,10\}\to\{0,1,2,3\}.
+\end{equation}
+\textbf{Pulse shaping and pre-emphasis.} Symbols are shaped with a root-raised-cosine (RRC) spectrum $H_{RRC}(f)$, roll-off $\beta=0.05$, at 2 samples/symbol. The combined DAC+driver+modulator response $H_{tx}(f)$ (3-dB bandwidth 45\,GHz) is pre-compensated by $\min(1/H_{tx}(f),\,10^{6/20})$, i.e.\ at most 6\,dB of high-frequency boost.
+
+\textbf{Modulator linearisation.} A push-pull MZM biased at null has field transfer $E = E_0\sin(\pi V/2V_\pi)$. The DSP applies the inverse,
+\begin{equation}
+v = \frac{2}{\pi}\arcsin\!\left(s\,\sin\tfrac{\pi m}{2}\right),\qquad m = V_{peak}/V_\pi = 0.75 ,
+\end{equation}
+so that the optical field is proportional to $s$ (Fig.~\ref{fig:ph_circuits}).
+\textbf{DAC.} 8-bit quantiser; extra white noise of variance $\Delta_{ENOB}^2/12-\Delta^2/12$ makes the effective resolution 5.8\,bits.
+\textbf{Laser.} Wiener phase noise $\phi_k=\phi_{k-1}+\mathcal N(0,\,2\pi\Delta\nu\,T_s)$.
+
+\subsection{Fibre and amplifiers}
+The field $\mathbf{A}=[A_x,A_y]^T$ propagates according to the Manakov equation, solved with the symmetric split-step Fourier method (1\,km steps):
+\begin{equation}
+\frac{\partial \mathbf{A}}{\partial z} = -\frac{\alpha}{2}\mathbf{A} - j\frac{\beta_2}{2}\frac{\partial^2\mathbf{A}}{\partial t^2} + j\frac{8}{9}\gamma\,|\mathbf{A}|^2\mathbf{A},\qquad \beta_2 = -\frac{D\lambda^2}{2\pi c}.
+\end{equation}
+PMD is modelled by $N_{pmd}=12$ random unitary rotations $\mathbf U_i$, each followed by a differential group delay $\tau = \mathrm{PMD}\sqrt{L/N_{pmd}}\sqrt{3\pi/8}$: $\mathbf J(\omega)=\prod_i \mathbf U_i^H\mathrm{diag}(e^{j\omega\tau/2},e^{-j\omega\tau/2})\mathbf U_i$. EDFAs add circular Gaussian ASE with one-sided PSD per polarisation $S_{ASE}=n_{sp}h\nu(G-1)$, $n_{sp}=\mathrm{NF}/2$. For BER-vs-OSNR curves additional ASE is loaded to set the total OSNR.
+
+\subsection{Coherent receiver front end}
+For each polarisation the 90$^\circ$ hybrid produces $E_k = \tfrac12\left(E_s + a_k e^{j(k\pi/2+\epsilon_k)}E_{LO}\right)$, $k=0..3$, with phase errors $\epsilon_k$ and amplitude imbalance $a_k$ taken from the FDTD hybrid (\S\ref{sec:mmi}). Balanced detection removes the direct-detection terms:
+\begin{equation}
+i_I = R\left(|E_0|^2-|E_2|^2\right) = R\,\mathrm{Re}\{E_sE_{LO}^*\} + n_I,\qquad
+i_Q = R\left(|E_1|^2-|E_3|^2\right) = R\,\mathrm{Im}\{E_sE_{LO}^*\}+n_Q ,
+\end{equation}
+with shot noise $\sigma^2 = 2qI_{dc}B$ per photodiode and TIA noise $i_n^2B$. The LO beat both amplifies the weak signal (coherent gain $\propto\sqrt{P_{LO}}$) and selects the channel. The TIA is AC-coupled (removes the LO-imbalance offset), followed by a 45\,GHz Gaussian response and an 8-bit ADC at 2 sps with AGC (clip at 3.2\,$\sigma$).
+
+% ======================================================================= 5
+\section{DSP algorithms}\label{sec:dsp}
+\fig{rx_dsp_chain}{0.98}{Receive DSP chain. Purple blocks are implemented in RTL and verified bit-exactly (\S\ref{sec:hw}); the coarse FOE and CD estimation run in the control processor and act on the LO frequency and on the FDE coefficient RAM.}
+
+\subsection{Coarse frequency estimation (LO retune)}
+After CD-only compensation, the fourth power of the received signal contains a spectral line at four times the LO--carrier offset:
+\begin{equation}
+\widehat{\Delta f} = \frac14\arg\max_f \sum_{p\in\{x,y\}}\left|\mathcal F\{x_p^4[n]\}(f)\right|^2 ,\qquad |\Delta f| < f_s/8 = 29.5\ \text{GHz}.
+\end{equation}
+The control loop retunes the LO laser by $\widehat{\Delta f}$; this keeps the signal centred in the matched filter. Estimation error in simulation $<$\,2\,MHz.
+
+\subsection{Blind chromatic-dispersion estimation}
+CD smears the 16QAM samples into a near-Gaussian distribution. The estimator scans trial values and minimises the normalised fourth moment after compensation:
+\begin{equation}
+\widehat{\mathrm{CD}} = \arg\min_{\mathrm{CD}} \frac{\mathbb E|y_{\mathrm{CD}}|^4}{(\mathbb E|y_{\mathrm{CD}}|^2)^2}.
+\end{equation}
+A 50\,ps/nm coarse scan followed by a 5\,ps/nm fine scan finds \CDest\,ps/nm for the 120\,km link (true 2040\,ps/nm), well within the $\pm$20\,ps/nm residual-CD tolerance of the MIMO equaliser (Fig.~\ref{fig:sys_tol}).
+
+\subsection{Static frequency-domain equaliser (CD + matched filter)}
+CD is a static all-pass filter, compensated in the frequency domain together with the RRC matched filter:
+\begin{equation}
+H[k] = \exp\!\left(-j\frac{\beta_2 L}{2}\omega_k^2\right)H_{RRC}(f_k),\qquad \omega_k = 2\pi f_k ,
+\end{equation}
+Overlap-save with $N=1024$, hop $N_h=512$: block $b$ takes samples $x[bN_h - 256 \ldots bN_h+767]$, $\mathbf Y=\mathrm{IFFT}(\mathrm{FFT}(\mathbf x_b)\odot\mathbf H)$ and outputs $\mathbf Y[256..767]$. The CD memory at 120\,km is $D L\,\Delta\lambda \approx 2040\cdot0.995\approx2030$\,ps = 480 samples $<$ 512. Including the matched filter in this block was essential: without it the T/2 MIMO cannot reject the out-of-band ASE between 62 and 118\,GHz and loses $\approx$\,3\,dB.
+
+\subsection{2x2 MIMO equaliser}
+A T/2-spaced butterfly with $N_t=9$ taps per filter undoes polarisation rotation, PMD and residual ISI:
+\begin{equation}
+y_x[k] = \sum_{t}\left(h_{xx}[t]\,x_x[2k{+}N_t{-}1{-}t] + h_{xy}[t]\,x_y[2k{+}N_t{-}1{-}t]\right),\quad \text{same for } y_y .
+\end{equation}
+Taps are adapted with the constant-modulus algorithm for pre-convergence (8000 symbols), then switched to the radius-directed equaliser:
+\begin{align}
+e_{CMA} &= y\,(R_2 - |y|^2), & R_2 &= \mathbb E|s|^4/\mathbb E|s|^2 = 1.32,\\
+e_{RDE} &= y\,(R_d^2 - |y|^2), & R_d^2 &= \arg\min_{r\in\{0.2,1.0,1.8\}}\big||y|^2-r\big|,\\
+\mathbf h &\leftarrow \mathbf h + \mu\, e\, \mathbf x^*, & \mu_{CMA} &= 2^{-10},\ \mu_{RDE}=2^{-13}.
+\end{align}
+Both errors are phase-blind, so the equaliser converges before carrier recovery. $N_t\equiv1\pmod 4$ was found to be preferable (the centre tap falls on the sampling phase).
+
+\subsection{Carrier recovery: NCO, FLL and block BPS}
+Blind phase search tests $B=16$ phases $\varphi_b=(b/B-\tfrac12)\tfrac\pi2$ over a block of $N_b=32$ symbols:
+\begin{equation}
+\hat b = \arg\min_b \sum_{k\in\text{block}}\left|y_k e^{j\varphi_b} - \mathcal D(y_ke^{j\varphi_b})\right|^2 ,
+\end{equation}
+where $\mathcal D$ is the 16QAM decision. A quadrant counter $q$ unwraps jumps $|\hat b_m-\hat b_{m-1}|>B/2$; the applied phase is $\varphi_{\hat b}+q\pi/2$. The residual phase ambiguity is removed by the differential quadrant code. A frequency-locked loop closes around the BPS: with $\Phi_m=\hat b_m+16q_m$ (units $\pi/32$),
+\begin{equation}
+\Delta_m = \big((\Phi_m-\Phi_{m-1}+32)\bmod 64\big)-32,\qquad \mathrm{inc}_{m+2} = \mathrm{inc}_{m+1} - \tfrac{G_{FLL}}{4}\textstyle\sum_{p}\Delta_m^{(p)},
+\end{equation}
+and an NCO ($\theta_{k+1}=\theta_k+\mathrm{inc}$) derotates the MIMO output. A decision-directed AGC sets the slicer scale (the RDE converges to a noise-biased radius):
+$g \leftarrow g - \mu_g\sum_k\left(\mathrm{Re}\{r_k d_k^*\}-|d_k|^2\right)$. Both loops update with a two-block delay, which makes the hardware deterministic (\S\ref{sec:hw}).
+
+\textbf{Parameter optimisation.} Sweeps at OSNR 24\,dB (Fig.~\ref{fig:sys_abl}) selected $N_t=9$ (5 taps costs \AblFive\,dB, 13 taps gains nothing), $B=16$ (vs.\ 32: \AblBps\,dB), block BPS of 32 symbols ($\approx$0.1\,dB vs.\ a sliding window), and $\mu_{RDE}=2^{-13}$.
+
+% ======================================================================= 6
+\section{System simulation results}\label{sec:results}
+\fig{sys_ber_osnr}{0.98}{Pre-FEC BER and SNR versus OSNR: floating-point DSP, bit-true fixed-point DSP, and RTL (stars: Verilator simulation of \texttt{rx\_top} on 120\,km data). Required OSNR at BER $2\times10^{-2}$: B2B float \ReqB\,dB, fixed \ReqBfx\,dB; 120\,km 5$\times$WDM float \ReqL\,dB; 120\,km single channel float \ReqLone\,dB, fixed \ReqLfx\,dB. The SNR ceiling ($\approx$\,21--22\,dB) is set by DAC/ADC ENOB and the analog bandwidths.}
+\fig{sys_launch}{0.98}{Launch-power optimisation over the worst-case 1$\times$120\,km span (no noise loading). With five 800G neighbours at 150\,GHz spacing the optimum is \LaunchOpt\,dBm/ch, giving OSNR \OSNRopt\,dB, SNR \SNRopt\,dB and BER \BERopt\ -- an OSNR margin of \Margin\,dB over the requirement.}
+\fig{sys_const}{0.98}{Constellations along the receive chain (120\,km, 5-ch WDM, optimum launch) and at the output of the RTL (Verilator).}
+\fig{sys_spec_taps}{0.98}{Left: received spectrum before and after the static FDE (the matched filter removes out-of-band ASE). Centre: converged MIMO taps. Right: blind CD estimation metric.}
+\fig{sys_tol}{0.98}{Tolerances at OSNR 26\,dB (B2B). The coarse FOE extends the frequency-offset range to $\pm$25\,GHz (more than the $\pm$1.8\,GHz end-of-life accuracy of a tunable laser); the fixed-point DSP tolerates 3\,MHz linewidths.}
+\fig{sys_abl}{0.82}{Implementation-penalty breakdown at OSNR 24\,dB: each bar changes one item of the baseline.}
+
+% ======================================================================= 7
+\section{CDSP-1 receive DSP hardware}\label{sec:hw}
+\subsection{Fixed-point architecture}
+All arithmetic is integer with explicit rounding and saturation, $\mathrm{rnd}(v,s)=(v+2^{s-1})\gg s$ (arithmetic shift) and $\mathrm{sat}(v,b)=\min(\max(v,-2^{b-1}),2^{b-1}-1)$. Word lengths were chosen with the system model (Table~\ref{tab:fx}); the end-to-end fixed-point penalty at the FEC threshold is \FxPen\,dB B2B.
+\begin{table}[H]\centering\small\caption{Fixed-point formats (\texttt{sim/fx.py}).}\label{tab:fx}
+\begin{tabular}{@{}lll@{}}\toprule
+Signal & Format & Notes \\\midrule
+ADC & 8\,b signed & $\times2^6$ into the FFT \\
+FFT/IFFT data & 16\,b, $\gg1$ on odd stages & 5+5 halvings, saturating \\
+Twiddles, $H[k]$ & 16\,b Q14 & $H$ in RAM, bit-reversed order \\
+FDE output / MIMO input & 10\,b & $\mathrm{rnd}(\cdot,4)$ \\
+MIMO taps & 32\,b accumulator Q24, 16\,b used ($\gg$11) & centre taps init.\ 1.0 \\
+MIMO output, NCO, BPS & 12\,b, level $S=64$ & 16QAM levels $\pm64,\pm192$ \\
+LMS error / step & $e$: 16\,b ($\gg$6); update $\gg3$ (CMA), $\gg6$ (RDE) & $\mu_{eff}=2^{-10}$, $2^{-13}$ \\
+NCO phase / LUT & 16\,b, quarter-wave 256$\times$12\,b & half-LSB offset table \\
+BPS metric & $\mathrm{rnd}(|e|^2,6)$, 16\,b sat., 21\,b sums & 16 phases, 32 symbols \\
+AGC gain & 32\,b Q20 (16\,b Q12 used) & $\Delta g = -\mathrm{rnd}(\sum,4)$ \\
+\bottomrule\end{tabular}\end{table}
+
+\subsection{Micro-architecture}
+\fig{cdc_arch}{0.98}{\texttt{cdc\_fde}: streaming overlap-save FDE built from two chains of radix-2 single-path delay-feedback (R2SDF) stages. The DIF FFT accepts natural order and produces bit-reversed order; $H[k]$ is stored bit-reversed; the DIT IFFT accepts bit-reversed order and returns natural order -- no reorder buffers.}
+An R2SDF DIF stage with delay $L$ processes groups of $2L$ samples: during the first half it stores the input and emits the stored bottom value multiplied by $W_N^{jN/2L}$; during the second half it forms $a\pm b$, emits $a+b$ and stores $a-b$:
+\begin{equation}
+X^{(s+1)}[g+j]=X^{(s)}[g+j]+X^{(s)}[g+L+j],\quad X^{(s+1)}[g+L+j]=\left(X^{(s)}[g+j]-X^{(s)}[g+L+j]\right)W_N^{\,jN/2L}.
+\end{equation}
+\fig{core_arch}{0.98}{\texttt{rx\_core}: event-driven, time-multiplexed adaptive core. One 18-MAC array computes $y_x$ then $y_y$; one update array adapts the X then Y taps; a single NCO/AGC rotator and one 16-phase BPS array serve both polarisations; two output engines re-rotate, slice and decode.}
+A symbol event occurs every second input sample. Five pipeline phases (ev0--ev4) process a symbol; consecutive events are at least two clocks apart, so every shared resource is used by one polarisation at a time. LMS updates are applied before the next symbol of the same polarisation is filtered, so the hardware implements the exact (non-delayed) LMS of the model. The FLL and AGC updates computed at the end of BPS block $m$ are applied at the first symbol of block $m+2$, which keeps the RTL cycle-independent: the bit-exact equality holds for any input-valid pattern (verified with 10--35\,\% random gaps).
+
+\subsection{Verification}\label{sec:verif}
+\fig{flow}{0.98}{Design and verification flow.}
+Test vectors come from the full link model (ADC codes after B2B or 120\,km). The Verilator testbenches drive the RTL with random valid gaps and dump every output; Python compares them with the bit-true model and computes the BER from the RTL bits.
+\begin{table}[H]\centering\small\caption{RTL verification results (\texttt{sim/verify\_all.py}).}\label{tab:verif}
+\input{verif_table.tex}
+\end{table}
+\fig{sys_fll_trace}{0.95}{Fixed-point internals: FLL acquisition of a 150\,MHz residual offset (left) and BPS decisions (right).}
+\fig{sys_fll}{0.45}{FLL benefit: residual LO offset tolerance with and without the FLL (fixed-point model).}
+
+\begin{lstlisting}[caption={Excerpt of \texttt{rx\_core.v}: shared error and tap-update datapath (RDE ring decision).},label=lst:rde]
+wire signed [24:0] a2   = uyr * uyr + uyi * uyi;
+wire cma = (ku < N_CMA);
+wire signed [24:0] Rsel = cma ? 25'sd54067 :
+                          (a2 < 25'sd24576) ? 25'sd8192 :
+                          (a2 < 25'sd57344) ? 25'sd40960 : 25'sd73728;
+wire signed [15:0] er  = sat16_26((Rsel - a2 + 26'sd128) >>> 8);
+wire signed [15:0] e_r = sat16_29((uyr * er + (29'sd1 <<< (ES-1))) >>> ES);
+...  gr = e_r * ux + e_i * uy;  gi = e_i * ux - e_r * uy;   // e * conj(x)
+     hr[urow*W2 + a] <= sat32(hr[urow*W2 + a] + ((gr + rnd) >>> US));
+\end{lstlisting}
+
+% ======================================================================= 8
+\section{Physical implementation (IHP SG13G2, open PDK)}\label{sec:pd}
+\input{pd_section.tex}
+
+% ======================================================================= 9
+\section{Photonic integrated circuit}\label{sec:pic}
+\fig{pic_arch}{0.98}{PIC architecture. Transmitter: TFLN-on-SOI (TFLN travelling-wave modulators on a silicon-nitride/silicon routing layer). Receiver: silicon photonics (PSR, 4x4 MMI hybrids, Ge photodiodes).}
+\textbf{Platform decision.} 118.2\,GBd needs a modulator EO bandwidth well above 60\,GHz with $V_\pi$ compatible with a $\approx$4\,V$_{ppd}$ driver. A silicon depletion modulator was designed first (\S\ref{sec:sips}) and rejected; the transmitter uses thin-film lithium niobate (TFLN), whose Pockels effect gives both. The receiver stays in silicon photonics (mature Ge PDs, compact MMI hybrids).
+
+\subsection{Silicon waveguide}
+\fig{ph_strip}{0.85}{500$\times$220\,nm strip waveguide (femwell FEM): TE0 intensity and dispersion; $n_{eff}$=\StripNeff, $n_g$=\StripNg\ at 1550\,nm (Sellmeier models for Si and SiO$_2$).}
+
+\subsection{Silicon PN depletion modulator (trade-off study)}\label{sec:sips}
+A lateral PN junction ($N_A=N_D=3\times10^{17}$\,cm$^{-3}$) in a 500\,nm rib with 90\,nm slab. The depletion width and the plasma-dispersion index change (Soref--Bennett, 1550\,nm) are
+\begin{equation}
+W = \sqrt{\frac{2\varepsilon_{Si}(V_{bi}+V)}{q}\frac{N_A+N_D}{N_AN_D}},\qquad
+\Delta n = -\left(8.8\times10^{-22}\Delta N_e + 8.5\times10^{-18}\Delta N_h^{0.8}\right),\quad
+\Delta\alpha = 8.5\times10^{-18}\Delta N_e + 6.0\times10^{-18}\Delta N_h .
+\end{equation}
+$\Delta n_{eff}(V)$ is obtained by solving the mode with the carrier-dependent complex index (femwell). The travelling-wave electrode is a transmission line loaded by the junction ($C_j'$, $R_s'$):
+\begin{equation}
+\gamma = \sqrt{(R'+j\omega L')\left(j\omega C_0' + \frac{j\omega C_j'/2}{1+j\omega\,2R_s' C_j'/2}\right)},\qquad
+m(\omega) = \frac1L\int_0^L V_j(z)\,e^{j\omega n_o z/c}\,dz .
+\end{equation}
+Result: $V_\pi L$ = \SiVpiL\,V\,cm at 2\,V, $C_j'$=\SiCj\,pF/mm, $R_s'$=\SiRs\,$\Omega$\,mm; a 2.5\,mm device has $V_\pi$=\SiVpi\,V but only \SiBW\,GHz EO bandwidth (Fig.~\ref{fig:ph_si_ps}). It cannot meet both targets.
+\fig{ph_si_ps}{0.98}{Silicon depletion modulator: index change and loss, efficiency and capacitance, bandwidth--$V_\pi$ trade-off.}
+
+\subsection{TFLN travelling-wave IQ modulator}\label{sec:tfln}
+X-cut LN film 600\,nm, 300\,nm etch, 1.2\,$\mu$m top width; GSG gold electrodes, 5.5\,$\mu$m gap. The TE mode uses $r_{33}$ ($n_e$=2.138). The EO overlap is computed from the femwell optical mode and a finite-difference solution of Laplace's equation for the electrode field:
+\begin{equation}
+\Gamma = \frac{g}{V}\frac{\iint_{LN} E_x^{el}\,|E^{opt}|^2\,dA}{\iint |E^{opt}|^2\,dA},\qquad
+\Delta n_{eff}=\tfrac12 n_e^3 r_{33}\frac{V}{g}\Gamma,\qquad
+V_\pi L = \frac{\lambda g}{n_e^3 r_{33}\Gamma}\ (\text{single arm}).
+\end{equation}
+With $\Gamma$=\TFLNgamma, push-pull $V_\pi L$=\TFLNVpiL\,V\,cm. The 10\,mm electrode ($n_{RF}$=2.28, velocity-matched to $n_g$=\TFLNng; 0.38\,dB/cm/$\sqrt{\text{GHz}}$) gives $V_\pi$=\TFLNVpi\,V and EO bandwidth \TFLNbw\,GHz (\TFLNbwmm\,GHz if $n_{RF}$=2.21). The transmit analog budget (DAC + driver + modulator) is therefore set by the electronics; the system model uses 45\,GHz.
+\fig{ph_tfln}{0.98}{TFLN phase shifter: optical mode, electrode potential (1\,V), EO response of the 10\,mm TW-MZM.}
+
+\subsection{MMI 90$^\circ$ hybrid and splitters}\label{sec:mmi}
+In a multimode interference coupler of effective width $W_e$ the beat length is $L_\pi=\frac{4n_rW_e^2}{3\lambda}$; a 4x4 general-interference MMI forms the 90$^\circ$ hybrid at $L=3L_\pi/4$. The design (2-D effective-index, $n_r$=2.85) was optimised with an eigenmode-expansion code (1-D FD mode solver, \texttt{phot/p3\_eme.py}) over width of the access tapers and length, giving $W$=8\,$\mu$m, $L$=120.25\,$\mu$m, 1.6\,$\mu$m tapers. It was then verified by 2-D FDTD (MEEP, 24\,px/$\mu$m) including the fan-out access guides, with signal at input 1 and LO at input 2. Balanced pairs are outputs (1,4) and (2,3). Over 1528--1567\,nm: phase error $\le$\HybPhase$^\circ$, I/Q imbalance $\le$\HybImbW\,dB, CMRR $\le$\HybCMRR\,dB, excess loss \HybEL\,dB at 1550\,nm. The 1x2 MMI splitter (2.8$\times$8.0\,$\mu$m) has \SplitT\,\% total transmission (FDTD).
+\fig{ph_mmi_field}{0.98}{4x4 MMI hybrid field: EME (top) and FDTD (bottom).}
+\fig{ph_mmi_spec}{0.98}{Hybrid performance across 1500--1600\,nm (C-band shaded).}
+
+\subsection{Circuit-level simulation}
+\fig{ph_circuits}{0.98}{SAX circuit simulations. (a) Field transfer of one IQ-MZM rail with the 16QAM drive levels; (b) resulting constellation with linear drive, arcsin pre-distortion and a 5$^\circ$ quadrature error; (c) balanced-receiver Lissajous figure built from the FDTD S-matrix; (d) Vernier filter of the tunable laser for three heater settings.}
+The IQ modulator netlist (MMI -- 2 MZMs -- quadrature heater -- MMI) uses the TFLN phase model and gives \IQloss\,dB on-chip loss at the 16QAM outer points (including the intrinsic 3\,dB of the IQ combiner and the modulation loss of $m=0.75$).
+
+\subsection{Tunable laser}\label{sec:laser}
+External-cavity laser: InP reflective SOA edge-coupled to a silicon Vernier filter of two rings ($R$=25 and 26.5\,$\mu$m, $\kappa^2$=0.05) and a loop mirror. $\mathrm{FSR}_i=c/(n_g 2\pi R_i)$ = \VernFSRa\ / \VernFSRb\,GHz; the Vernier period $\mathrm{FSR}_1\mathrm{FSR}_2/|\mathrm{FSR}_1-\mathrm{FSR}_2|$ = \VernTHz\,THz covers the C-band without ambiguity; ring heaters select the channel (Fig.~\ref{fig:ph_circuits}d), the cavity phase heater fine-tunes, and the long cavity gives the $\le$100\,kHz linewidth assumed in the link model.
+
+\subsection{Germanium photodiodes}
+Vertical PIN Ge-on-Si PD, intrinsic thickness \PDd\,$\mu$m, 40\,$\mu$m long. Transit- and RC-limited bandwidths
+$f_{tr}\simeq0.45\,v_{sat}/d$ = \PDftr\,GHz and $f_{RC}=1/(2\pi(R_s+R_L)C)$ = \PDfrc\,GHz combine to \PDf\,GHz; responsivity 0.9\,A/W. The receiver analog budget (PD + TIA + ADC) of 45\,GHz is used in the link model.
+
+\subsection{PIC layout}
+\fig{lay_pic}{0.98}{PIC layout (gdsfactory, generic SOI layers; \texttt{data/gds\_pic\_top.gds}): Vernier laser cavity (far left), transmitter with two 10\,mm TFLN TW-MZM IQ modulators (top), receiver (bottom left). Die \PICdie.}
+\fig{lay_details}{0.98}{Layout details. (a) Receiver: edge-coupled signal input, PSR, two 4x4 MMI hybrids with LO inputs (mirrored Y hybrid avoids waveguide crossings), 8 Ge photodiodes. (b) Input of an IQ modulator: 1x2 MMI, nested MZMs with series push-pull GSG electrodes (arms in the 5.5\,$\mu$m gaps). (c) Vernier laser cavity.}
+
+% ======================================================================= 10
+\section{Module integration}\label{sec:module}
+\textbf{Management.} CMIS 5 over the QSFP-DD management interface: module and laser state machines, channel tuning (frequency and grid), host- and media-lane configuration (800ZR/ZR+ style application codes), DOM -- temperature, supply, laser bias, TX/RX power -- and coherent monitors read directly from the DSP (pre-FEC BER, estimated CD (\S\ref{sec:dsp}), DGD from the MIMO taps, SNR, carrier offset from the coarse FOE/FLL). Host compatibility is a matter of the module EEPROM/CMIS advertisement and of the host port supporting the power class; no host-specific hardware is needed.
+
+\textbf{Power budget (estimate).} DSP+SerDes in a 5\,nm-class node $\approx$\,14\,W; four linear drivers 2.5\,W; TIAs 0.8\,W; laser + TEC 2.5\,W; bias heaters 0.5\,W; MCU and power conversion 2.5\,W: total $\approx$\,23\,W. The DSP figure is an estimate (no advanced-node PDK is available); the 130\,nm numbers of \S\ref{sec:pd} are measured on the open flow.
+
+% ======================================================================= 11
+\section{Software and reproducibility}\label{sec:sw}
+\input{sw_table.tex}
+
+% ======================================================================= 12
+\section{Limitations and next steps}\label{sec:limits}
+\begin{itemize}
+\item \textbf{FEC and framing} are represented by their pre-FEC BER threshold; the soft-decision FEC encoder/decoder is not implemented.
+\item \textbf{Photonics} uses 2-D effective-index FDTD/EME for the MMIs and an isotropic $n_e$ model for TFLN; 3-D FDTD and anisotropic FEM are the next verification steps. PSR, PBC and edge couplers are taken from the generic PDK library and not re-simulated.
+\item \textbf{IC implementation}: the open 130\,nm node supports a single sample-serial lane at tens of MHz. A production DSP needs a 5\,nm-class process, SRAM macros for the FDE buffers and a parallel (multi-lane) architecture; \S\ref{sec:scale} sizes it.
+\item \textbf{Timing recovery} is modelled as a PLL-steered ADC clock (the MIMO absorbs the fixed sampling phase); the TED is not in RTL.
+\item \textbf{Thermal and mechanical} design of the QSFP-DD module and the power numbers of the advanced-node DSP are estimates.
+\end{itemize}
+
+\end{document}

@@ -1,0 +1,38 @@
+
+\textbf{Process and flow.} IHP SG13G2 is an open 130\,nm SiGe BiCMOS process (1.2\,V core, 7 metal layers incl.\ two thick top metals). The standard-cell flow uses Yosys (generic synthesis, \texttt{dfflibmap}, ABC technology mapping to the \texttt{sg13g2\_stdcell} library, typical corner 1.20\,V/25\,$^\circ$C) and OpenROAD (floorplan, PDN with TopMetal1/2 ring and stripes, global placement, resizing, clock-tree synthesis, setup/hold repair, global and detailed routing, filler insertion, STA, power), with the platform files of OpenROAD-flow-scripts (tracks, PDN, RC, global connections). The routed DEF is merged with the cell GDS in KLayout.
+
+\subsection{Full \texttt{rx\_core} synthesis}
+\begin{table}[H]\centering\small\caption{Synthesis of the complete adaptive core (\texttt{rx\_core}, $N_t$=9) to SG13G2 cells.}\label{tab:synth}
+\begin{tabular}{@{}ll@{}}\toprule
+Generic cells before mapping & 329\,578 \\
+Mapped standard cells & 336\,106 (364\,001 after buffering) \\
+of which flip-flops & 8\,647 \\
+Cell area (mm$^2$) & 3.61 (4.23 after buffering) \\
+Die area (mm$^2$) & 6.75 (2.6$\times$2.6\,mm, 55\,\%) \\
+Critical path (ns) & 29.4 (placed, est.\ parasitics) $\Rightarrow f_{max}\approx$ 34\,MHz \\
+Throughput of one lane & $f_{clk}/2$ symbols/s per polarisation pair \\
+\bottomrule\end{tabular}\end{table}
+The adaptive core is dominated by the 36 complex 16$\times$10-bit multipliers of the MIMO filter and update arrays and by the 16 constant rotators and 32 squarers of the BPS. The FDE (\texttt{cdc\_fde}) is dominated by storage: 2\,$\times$\,1023 complex delay-line words per FFT pair, a 2048-word input buffer and the 1024-word coefficient RAM per polarisation; in silicon these are SRAM macros (the IHP PDK provides 1P SRAMs of 512$\times$64 to 4096$\times$16 bits) rather than flip-flops.
+
+\subsection{Routed block: decision/decode engine}
+To exercise the complete back-end flow -- including detailed routing, filler insertion and sign-off STA -- on the open toolchain within the available compute, the output engine of the core (\texttt{out\_engine}: BPS re-rotation, j$^q$ quadrant correction, 16QAM slicer, rotation-invariant demapper, differential decoder and decision-directed gain-error accumulator; 6\,173 placed instances) was taken through the full flow.
+\begin{table}[H]\centering\small\caption{Place-and-route results of \texttt{out\_engine} (SG13G2, typical corner).}\label{tab:pnr}
+\begin{tabular}{@{}ll@{}}\toprule
+Clock constraint & 20\,ns \\
+Die / core area & 0.494$\times$0.494\,mm / 0.205\,mm$^2$ core \\
+Utilisation & 37\,\% (incl.\ hold buffers) \\
+Worst setup slack / hold slack & +0.74 / +0.15\,ns \\
+$f_{max}$ & 52\,MHz \\
+Power ($\alpha$=0.1, at the constraint) & 0.95\,mW \\
+Detailed-route DRC markers & 0 (TritonRoute, 24 iterations) \\
+Wire length & 188.7\,mm (Metal2--Metal5) \\
+\bottomrule\end{tabular}\end{table}
+\fig{pd_block}{0.98}{Routed and DRC-clean \texttt{out\_engine} in IHP SG13G2 (KLayout render of the merged GDS: standard cells, Metal2--Metal5 signal routing, TopMetal1/2 power ring and stripes, Metal1 rails).}
+\fig{pd_core_place}{0.7}{Full \texttt{rx\_core} after floorplan, PDN, global placement, design repair (27\,895 buffers) and legalisation: 2.6$\times$2.6\,mm die; estimated power 51\,mW at 50\,MHz ($\alpha$=0.1). Detailed routing of the full core was not run (CPU/memory of the 2-core build host).}
+
+\subsection{Scale-out to 118.2\,GBd}\label{sec:scale}
+The per-lane arithmetic is identical to the full-rate algorithm; a production DSP replicates it. With a sample-serial lane processing one symbol (both polarisations) every two clocks, the number of lanes is
+\begin{equation}
+P = \frac{2R_s}{f_{clk}} .
+\end{equation}
+At the 130\,nm $f_{max}$ of the core (34\,MHz) this would require $P\approx7000$ lanes, which is why coherent DSPs are built in 5--3\,nm CMOS: at $f_{clk}\approx$1\,GHz and one symbol per clock per lane (unfolded datapath) $P\approx$120; the FFT-based FDE is shared across lanes as an $N$-point parallel (multi-path delay-commutator) transform, and the MIMO/BPS arrays become $P$-wide with block-LMS tap updates. The open-PDK implementation here validates functionality, word lengths and the bit-exact hardware/model correspondence; timing and power of a production device must be re-established in the target node.

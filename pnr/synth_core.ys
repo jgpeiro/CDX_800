@@ -1,0 +1,15 @@
+read_verilog -sv -I../rtl ../rtl/rx_core.v
+hierarchy -check -top rx_core
+synth -flatten -top rx_core
+opt -purge
+tee -o rx_core_generic_stat.txt stat
+dfflibmap -liberty /opt/orfs/flow/platforms/ihp-sg13g2/lib/sg13g2_stdcell_typ_1p20V_25C.lib
+abc -fast -liberty /opt/orfs/flow/platforms/ihp-sg13g2/lib/sg13g2_stdcell_typ_1p20V_25C.lib
+opt_clean -purge
+hilomap -hicell sg13g2_tiehi L_HI -locell sg13g2_tielo L_LO
+setundef -zero
+splitnets
+opt_clean -purge
+insbuf -buf sg13g2_buf_1 A X
+tee -o rx_core_synth_stat.txt stat -liberty /opt/orfs/flow/platforms/ihp-sg13g2/lib/sg13g2_stdcell_typ_1p20V_25C.lib
+write_verilog -noattr -noexpr -nohex -nodec rx_core_netlist.v

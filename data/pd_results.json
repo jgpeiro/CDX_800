@@ -1,0 +1,21 @@
+{
+ "core_generic": "329\\,578",
+ "core_cells": "336\\,106 (364\\,001 after buffering)",
+ "core_ff": "8\\,647",
+ "core_area_mm2": "3.61 (4.23 after buffering)",
+ "core_die_mm2": "6.75 (2.6$\\times$2.6\\,mm, 55\\,\\%)",
+ "core_crit_ns": "29.4 (placed, est.\\ parasitics)",
+ "core_fmax": "34",
+ "blk_cells": "6\\,173",
+ "blk_period": "20",
+ "blk_die": "0.494$\\times$0.494\\,mm / 0.205\\,mm$^2$ core",
+ "blk_util": "37\\,\\% (incl.\\ hold buffers)",
+ "blk_wns": "+0.74",
+ "blk_whs": "+0.15",
+ "blk_fmax": "52",
+ "blk_power": "0.95",
+ "blk_drc": "0 (TritonRoute, 24 iterations)",
+ "blk_wl": "188.7\\,mm (Metal2--Metal5)",
+ "blk_fig_caption": "Routed and DRC-clean \\texttt{out\\_engine} in IHP SG13G2 (KLayout render of the merged GDS: standard cells, Metal2--Metal5 signal routing, TopMetal1/2 power ring and stripes, Metal1 rails).",
+ "core_fig_caption": "Full \\texttt{rx\\_core} after floorplan, PDN, global placement, design repair (27\\,895 buffers) and legalisation: 2.6$\\times$2.6\\,mm die; estimated power 51\\,mW at 50\\,MHz ($\\alpha$=0.1). Detailed routing of the full core was not run (CPU/memory of the 2-core build host)."
+}

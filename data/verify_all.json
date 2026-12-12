@@ -1,0 +1,113 @@
+{
+ "cdc": [
+  {
+   "tag": "c0",
+   "dist": 120,
+   "gap": 0,
+   "n_cmp": 14848,
+   "n_model": 15872,
+   "mismatches": 0,
+   "cycles": "cycles 99153"
+  },
+  {
+   "tag": "c1",
+   "dist": 120,
+   "gap": 30,
+   "n_cmp": 14848,
+   "n_model": 15872,
+   "mismatches": 0,
+   "cycles": "cycles 99153"
+  },
+  {
+   "tag": "c2",
+   "dist": 0,
+   "gap": 10,
+   "n_cmp": 14848,
+   "n_model": 15872,
+   "mismatches": 0,
+   "cycles": "cycles 99153"
+  }
+ ],
+ "core": [
+  {
+   "tag": "k0",
+   "osnr": 26,
+   "dist": 0,
+   "gap": 0,
+   "n_mimo": 32480,
+   "n_x": 32480,
+   "n_y": 32480,
+   "mismatch_mimo": 0,
+   "mismatch_x": 0,
+   "mismatch_y": 0,
+   "first": null,
+   "ber_rtl": 0.009431863132911392,
+   "cycles": "cycles 262096 samples 65024"
+  },
+  {
+   "tag": "k1",
+   "osnr": 24,
+   "dist": 0,
+   "gap": 35,
+   "n_mimo": 32480,
+   "n_x": 32480,
+   "n_y": 32480,
+   "mismatch_mimo": 0,
+   "mismatch_x": 0,
+   "mismatch_y": 0,
+   "first": null,
+   "ber_rtl": 0.026979084256329115,
+   "cycles": "cycles 262096 samples 65024"
+  },
+  {
+   "tag": "k2",
+   "osnr": 26,
+   "dist": 120,
+   "gap": 10,
+   "n_mimo": 32480,
+   "n_x": 32480,
+   "n_y": 32480,
+   "mismatch_mimo": 0,
+   "mismatch_x": 0,
+   "mismatch_y": 0,
+   "first": null,
+   "ber_rtl": 0.01043932950949367,
+   "cycles": "cycles 262096 samples 65024"
+  }
+ ],
+ "top": [
+  {
+   "tag": "top_24",
+   "osnr": 24,
+   "dist": 120,
+   "symbols_compared": 64736,
+   "mismatches": 0,
+   "ber_rtl": 0.02970655487804878,
+   "bits_counted": 419840,
+   "snr_rtl": 13.082003100766922,
+   "cycles": "cycles 322145"
+  },
+  {
+   "tag": "top_26",
+   "osnr": 26,
+   "dist": 120,
+   "symbols_compared": 64736,
+   "mismatches": 0,
+   "ber_rtl": 0.00950123856707317,
+   "bits_counted": 419840,
+   "snr_rtl": 14.811270628789217,
+   "cycles": "cycles 322145"
+  },
+  {
+   "tag": "top_28",
+   "osnr": 28,
+   "dist": 120,
+   "symbols_compared": 64736,
+   "mismatches": 0,
+   "ber_rtl": 0.0019983803353658537,
+   "bits_counted": 419840,
+   "snr_rtl": 16.47240054113323,
+   "cycles": "cycles 322145"
+  }
+ ]
+}

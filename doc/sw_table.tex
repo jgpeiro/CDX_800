@@ -1,0 +1,16 @@
+\begin{table}[H]\centering\small\caption{Software used (all open source).}\begin{tabularx}{\linewidth}{@{}lXl@{}}\toprule
+Task & Tool & Files\\\midrule
+Link + DSP model & Python 3.13, NumPy 2.5.3, SciPy, Numba & \texttt{sim/link.py, dsp.py, run.py, cdest.py}\\
+Bit-true model & NumPy + Numba & \texttt{sim/fx.py, run\_fx.py}\\
+RTL & Verilog-2005 & \texttt{rtl/cdc\_fde.v, rx\_core.v, rx\_top.v}\\
+RTL simulation & Verilator 5.020 & \texttt{tb/*.cpp, sim/verify\_*.py}\\
+Synthesis & Yosys 0.33 + ABC & \texttt{pnr/synth\_core.ys}\\
+Place \& route, STA & OpenROAD 2.0-12381-g01bba3695 & \texttt{pnr/flow.tcl}\\
+PDK & IHP SG13G2 open PDK (130\,nm BiCMOS), ORFS platform files & \texttt{/opt/ihp, /opt/orfs}\\
+GDS merge / render & KLayout Python API & \texttt{pnr/def2gds.py, doc/render\_gds.py}\\
+Waveguide / modulator FEM & femwell + scikit-fem + gmsh & \texttt{phot/p1\_waveguide.py, p2\_tfln.py}\\
+MMI design & EME (own 1-D FD solver), MEEP 1.36.0 2-D FDTD & \texttt{phot/p3\_eme.py, p3\_mmi\_meep.py}\\
+Photonic circuits & SAX (JAX) & \texttt{phot/p4\_circuits.py}\\
+PIC layout & gdsfactory 9.51.0 & \texttt{phot/p5\_layout.py}\\
+Figures, document & Matplotlib (SVG), own SVG diagrams, rsvg, pdf\LaTeX & \texttt{doc/}\\
+\bottomrule\end{tabularx}\end{table}

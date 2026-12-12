@@ -1,0 +1,35 @@
+[
+ {
+  "tag": "top_24",
+  "osnr": 24,
+  "dist": 120,
+  "symbols_compared": 64736,
+  "mismatches": 0,
+  "ber_rtl": 0.02970655487804878,
+  "bits_counted": 419840,
+  "snr_rtl": 13.082003100766922,
+  "cycles": "cycles 322145"
+ },
+ {
+  "tag": "top_26",
+  "osnr": 26,
+  "dist": 120,
+  "symbols_compared": 64736,
+  "mismatches": 0,
+  "ber_rtl": 0.00950123856707317,
+  "bits_counted": 419840,
+  "snr_rtl": 14.811270628789217,
+  "cycles": "cycles 322145"
+ },
+ {
+  "tag": "top_28",
+  "osnr": 28,
+  "dist": 120,
+  "symbols_compared": 64736,
+  "mismatches": 0,
+  "ber_rtl": 0.0019983803353658537,
+  "bits_counted": 419840,
+  "snr_rtl": 16.47240054113323,
+  "cycles": "cycles 322145"
+ }
+]
